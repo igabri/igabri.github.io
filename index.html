@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="description" content="FlashMind — Flashcards con IA. Genera tarjetas desde PDFs, imágenes, videos y texto. Estudia con repetición espaciada." />
+<title>FlashMind — Flashcards con IA</title>
+<link rel="stylesheet" href="css/style.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧠%3C/text%3E%3C/svg%3E" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs" type="module"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand" data-route="#/">
+        <span class="logo">🧠</span>
+        <span class="brand-name">FlashMind</span>
+      </div>
+      <nav class="nav">
+        <a href="#/" class="nav-link">Mis mazos</a>
+        <a href="#/create" class="nav-link">Crear</a>
+        <a href="#/stats" class="nav-link">Estadísticas</a>
+        <a href="#/settings" class="nav-link">⚙️</a>
+      </nav>
+      <button id="theme-toggle" class="icon-btn" title="Cambiar tema" aria-label="Cambiar tema">🌙</button>
+    </header>
+
+    <main id="view"></main>
+
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- Modales -->
+    <div id="modal-root"></div>
+  </div>
+
+  <!-- Templates -->
+  <template id="tpl-welcome">
+    <section class="welcome">
+      <div class="hero">
+        <h1>Flashcards con <span class="gradient-text">Inteligencia Artificial</span></h1>
+        <p class="subtitle">Transforma PDFs, imágenes, videos y texto en tarjetas de estudio. Aprende con repetición espaciada. 100% gratis, tú controlas tu API key.</p>
+        <button class="btn btn-primary btn-lg" data-action="go-settings">Configurar API Key para empezar</button>
+      </div>
+      <div class="features-grid">
+        <div class="feature"><div class="feature-icon">📄</div><h3>PDFs</h3><p>Sube apuntes y genera tarjetas automáticamente.</p></div>
+        <div class="feature"><div class="feature-icon">🖼️</div><h3>Imágenes</h3><p>OCR con GPT-4o Vision de apuntes escritos a mano.</p></div>
+        <div class="feature"><div class="feature-icon">🎬</div><h3>Videos</h3><p>Transcribe videos con Whisper y crea tarjetas.</p></div>
+        <div class="feature"><div class="feature-icon">📝</div><h3>Texto</h3><p>Pega cualquier texto y obtén flashcards al instante.</p></div>
+        <div class="feature"><div class="feature-icon">🧠</div><h3>SM-2</h3><p>Repetición espaciada como Anki, científicamente probada.</p></div>
+        <div class="feature"><div class="feature-icon">🔒</div><h3>Privado</h3><p>Tus datos viven en tu navegador. Sin servidores.</p></div>
+      </div>
+    </section>
+  </template>
+
+  <template id="tpl-home">
+    <section class="home">
+      <div class="home-header">
+        <div>
+          <h1>Mis mazos</h1>
+          <p class="muted">Continúa donde lo dejaste.</p>
+        </div>
+        <div class="home-actions">
+          <a href="#/create" class="btn btn-primary">+ Nuevo mazo</a>
+        </div>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-chip"><strong id="stat-due">0</strong><span>Tarjetas hoy</span></div>
+        <div class="stat-chip"><strong id="stat-streak">0</strong><span>Días de racha</span></div>
+        <div class="stat-chip"><strong id="stat-reviewed">0</strong><span>Estudiadas hoy</span></div>
+        <div class="stat-chip"><strong id="stat-total">0</strong><span>Total</span></div>
+      </div>
+
+      <div id="deck-grid" class="deck-grid"></div>
+    </section>
+  </template>
+
+  <template id="tpl-deck-card">
+    <article class="deck-card">
+      <div class="deck-card-body">
+        <div class="deck-card-emoji"></div>
+        <h3 class="deck-card-title"></h3>
+        <p class="deck-card-desc muted"></p>
+        <div class="deck-card-meta">
+          <span class="pill pill-total"></span>
+          <span class="pill pill-due"></span>
+        </div>
+      </div>
+      <div class="deck-card-actions">
+        <button class="btn btn-sm btn-primary" data-action="study">Estudiar</button>
+        <button class="btn btn-sm btn-ghost" data-action="open">Ver</button>
+        <button class="btn btn-sm btn-ghost" data-action="menu" aria-label="Más">⋯</button>
+      </div>
+    </article>
+  </template>
+
+  <template id="tpl-create">
+    <section class="create">
+      <h1>Crear mazo</h1>
+      <p class="muted">Elige la fuente y deja que la IA haga el trabajo.</p>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="text" role="tab">📝 Texto</button>
+        <button class="tab" data-tab="pdf" role="tab">📄 PDF</button>
+        <button class="tab" data-tab="image" role="tab">🖼️ Imagen</button>
+        <button class="tab" data-tab="video" role="tab">🎬 Video / Audio</button>
+        <button class="tab" data-tab="manual" role="tab">✍️ Manual</button>
+      </div>
+
+      <div class="tab-panel" id="panel-text">
+        <label class="field">
+          <span>Texto a convertir en tarjetas</span>
+          <textarea id="input-text" rows="10" placeholder="Pega aquí tus apuntes, un capítulo, o cualquier texto..."></textarea>
+        </label>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-pdf">
+        <div class="dropzone" id="dz-pdf">
+          <input type="file" id="input-pdf" accept="application/pdf" hidden />
+          <div class="dz-inner">
+            <div class="dz-icon">📄</div>
+            <p><strong>Arrastra un PDF aquí</strong> o haz clic para seleccionar</p>
+            <p class="muted small">Máximo recomendado: 50 páginas</p>
+          </div>
+        </div>
+        <div id="pdf-preview" class="file-preview hidden"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-image">
+        <div class="dropzone" id="dz-image">
+          <input type="file" id="input-image" accept="image/*" multiple hidden />
+          <div class="dz-inner">
+            <div class="dz-icon">🖼️</div>
+            <p><strong>Sube imágenes</strong> (apuntes, diagramas, diapositivas)</p>
+            <p class="muted small">Soporta múltiples imágenes. GPT-4o Vision extraerá el contenido.</p>
+          </div>
+        </div>
+        <div id="image-preview" class="file-preview hidden"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-video">
+        <div class="dropzone" id="dz-video">
+          <input type="file" id="input-video" accept="video/*,audio/*" hidden />
+          <div class="dz-inner">
+            <div class="dz-icon">🎬</div>
+            <p><strong>Sube un video o audio</strong></p>
+            <p class="muted small">Se transcribirá con Whisper (máx. 25 MB por OpenAI). Formatos: mp3, mp4, wav, m4a, webm, mpga.</p>
+          </div>
+        </div>
+        <div id="video-preview" class="file-preview hidden"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-manual">
+        <div id="manual-cards"></div>
+        <button class="btn btn-ghost" id="add-manual-card">+ Añadir tarjeta</button>
+      </div>
+
+      <div class="create-options">
+        <label class="field">
+          <span>Título del mazo</span>
+          <input type="text" id="deck-title" placeholder="p. ej. Biología — Capítulo 3" />
+        </label>
+        <label class="field">
+          <span>Descripción (opcional)</span>
+          <input type="text" id="deck-desc" placeholder="p. ej. Examen del viernes" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Nº tarjetas (objetivo)</span>
+            <input type="number" id="deck-count" value="20" min="5" max="100" />
+          </label>
+          <label class="field">
+            <span>Dificultad</span>
+            <select id="deck-level">
+              <option value="basic">Básico — definiciones</option>
+              <option value="intermediate" selected>Intermedio — conceptos</option>
+              <option value="advanced">Avanzado — aplicación y análisis</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Tipo</span>
+            <select id="deck-type">
+              <option value="qa">Q&amp;A</option>
+              <option value="cloze">Cloze (rellenar)</option>
+              <option value="mixed" selected>Mixto</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Idioma</span>
+            <select id="deck-lang">
+              <option value="auto" selected>Auto-detectar</option>
+              <option value="es">Español</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="it">Italiano</option>
+              <option value="pt">Português</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="create-actions">
+        <button class="btn btn-primary btn-lg" id="btn-generate">✨ Generar tarjetas con IA</button>
+        <button class="btn btn-ghost" id="btn-generate-manual">Crear mazo manualmente</button>
+      </div>
+
+      <div id="generation-progress" class="progress hidden">
+        <div class="progress-bar"><div class="progress-fill"></div></div>
+        <p class="progress-label">Procesando...</p>
+      </div>
+    </section>
+  </template>
+
+  <template id="tpl-deck">
+    <section class="deck-view">
+      <div class="deck-header">
+        <button class="btn btn-ghost" data-action="back">← Mazos</button>
+        <div class="deck-header-info">
+          <h1 id="deck-name"></h1>
+          <p id="deck-description" class="muted"></p>
+        </div>
+        <div class="deck-header-actions">
+          <button class="btn btn-primary" id="btn-study">▶ Estudiar</button>
+          <button class="btn btn-ghost" id="btn-add-card">+ Tarjeta</button>
+          <button class="btn btn-ghost" id="btn-ai-more">✨ Más con IA</button>
+          <button class="btn btn-ghost" id="btn-export">Exportar</button>
+          <button class="btn btn-ghost btn-danger" id="btn-delete-deck">🗑</button>
+        </div>
+      </div>
+
+      <div class="deck-stats">
+        <div class="stat-mini"><strong id="ds-total">0</strong> total</div>
+        <div class="stat-mini"><strong id="ds-due">0</strong> para hoy</div>
+        <div class="stat-mini"><strong id="ds-new">0</strong> nuevas</div>
+        <div class="stat-mini"><strong id="ds-mature">0</strong> dominadas</div>
+      </div>
+
+      <div class="card-list" id="card-list"></div>
+    </section>
+  </template>
+
+  <template id="tpl-study">
+    <section class="study">
+      <div class="study-topbar">
+        <button class="btn btn-ghost" data-action="back">← Salir</button>
+        <div class="study-progress">
+          <span id="study-index">0</span> / <span id="study-total">0</span>
+        </div>
+        <div class="study-counters">
+          <span class="counter counter-new" title="Nuevas">🆕 <span id="c-new">0</span></span>
+          <span class="counter counter-learn" title="Aprendiendo">📖 <span id="c-learn">0</span></span>
+          <span class="counter counter-review" title="Repaso">🔁 <span id="c-review">0</span></span>
+        </div>
+      </div>
+
+      <div class="study-area">
+        <div class="flashcard" id="flashcard">
+          <div class="flashcard-inner">
+            <div class="flashcard-face flashcard-front">
+              <div class="card-content" id="card-front"></div>
+              <button class="btn btn-primary btn-lg flip-btn" id="flip-btn">Mostrar respuesta</button>
+              <p class="hint muted small">Pulsa espacio para voltear</p>
+            </div>
+            <div class="flashcard-face flashcard-back">
+              <div class="card-content card-question" id="card-back-q"></div>
+              <hr />
+              <div class="card-content" id="card-back"></div>
+              <div class="rating-bar">
+                <button class="btn rating" data-rating="1" title="1: No lo sabía">❌ Otra vez<span class="rate-interval" id="int-1"></span></button>
+                <button class="btn rating" data-rating="2" title="2: Difícil">😬 Difícil<span class="rate-interval" id="int-2"></span></button>
+                <button class="btn rating" data-rating="3" title="3: Bien">🙂 Bien<span class="rate-interval" id="int-3"></span></button>
+                <button class="btn rating" data-rating="4" title="4: Fácil">🎉 Fácil<span class="rate-interval" id="int-4"></span></button>
+              </div>
+              <p class="hint muted small">Teclas 1-4 para calificar</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <template id="tpl-study-done">
+    <section class="study-done">
+      <div class="done-card">
+        <div class="done-emoji">🎉</div>
+        <h1>¡Sesión completada!</h1>
+        <p class="muted">Has repasado <strong id="done-count">0</strong> tarjetas.</p>
+        <div class="done-breakdown">
+          <div><strong id="done-again">0</strong> otra vez</div>
+          <div><strong id="done-hard">0</strong> difícil</div>
+          <div><strong id="done-good">0</strong> bien</div>
+          <div><strong id="done-easy">0</strong> fácil</div>
+        </div>
+        <div class="done-actions">
+          <button class="btn btn-primary" data-action="again">Estudiar más</button>
+          <button class="btn btn-ghost" data-action="home">Volver a mazos</button>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <template id="tpl-stats">
+    <section class="stats">
+      <h1>Estadísticas</h1>
+      <div class="stats-grid">
+        <div class="stat-box"><div class="stat-num" id="s-total-cards">0</div><div class="stat-label">Tarjetas totales</div></div>
+        <div class="stat-box"><div class="stat-num" id="s-total-decks">0</div><div class="stat-label">Mazos</div></div>
+        <div class="stat-box"><div class="stat-num" id="s-total-reviews">0</div><div class="stat-label">Repasos totales</div></div>
+        <div class="stat-box"><div class="stat-num" id="s-streak">0</div><div class="stat-label">Racha (días)</div></div>
+        <div class="stat-box"><div class="stat-num" id="s-mature">0</div><div class="stat-label">Tarjetas dominadas</div></div>
+        <div class="stat-box"><div class="stat-num" id="s-retention">0%</div><div class="stat-label">Retención</div></div>
+      </div>
+      <h2>Últimos 30 días</h2>
+      <div class="chart-box"><canvas id="chart" width="800" height="220"></canvas></div>
+    </section>
+  </template>
+
+  <template id="tpl-settings">
+    <section class="settings">
+      <h1>Configuración</h1>
+
+      <div class="card">
+        <h2>🔑 OpenAI API Key</h2>
+        <p class="muted">Tu clave se guarda <strong>solo en tu navegador</strong>. Nunca se envía a ningún servidor excepto OpenAI. Obtén una en <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>.</p>
+        <div class="field-row">
+          <label class="field flex-1">
+            <span>API Key</span>
+            <input type="password" id="api-key" placeholder="sk-..." autocomplete="off" />
+          </label>
+          <button class="btn btn-ghost" id="toggle-key">👁</button>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Modelo texto/visión</span>
+            <select id="model-text">
+              <option value="gpt-4o">gpt-4o (recomendado)</option>
+              <option value="gpt-4o-mini">gpt-4o-mini (más barato)</option>
+              <option value="gpt-4-turbo">gpt-4-turbo</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Modelo audio</span>
+            <select id="model-audio">
+              <option value="whisper-1">whisper-1</option>
+            </select>
+          </label>
+        </div>
+        <div class="field-row">
+          <button class="btn btn-primary" id="save-settings">Guardar</button>
+          <button class="btn btn-ghost" id="test-key">Probar conexión</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📚 Estudio</h2>
+        <div class="field-row">
+          <label class="field">
+            <span>Nuevas por día</span>
+            <input type="number" id="new-per-day" value="20" min="0" max="200" />
+          </label>
+          <label class="field">
+            <span>Máx. repasos por día</span>
+            <input type="number" id="max-reviews" value="200" min="10" max="1000" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>💾 Datos</h2>
+        <p class="muted">Exporta o importa todos tus mazos. Útil para copias de seguridad.</p>
+        <div class="field-row">
+          <button class="btn btn-ghost" id="export-all">Exportar todo (JSON)</button>
+          <label class="btn btn-ghost">Importar JSON<input type="file" id="import-all" accept=".json" hidden /></label>
+          <button class="btn btn-danger" id="reset-all">Borrar todo</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ℹ️ Acerca de</h2>
+        <p class="muted">FlashMind v1.0 · App de flashcards con IA · Hecha por y para estudiantes · <a href="https://github.com/igabri/igabri.github.io" target="_blank" rel="noopener">Código fuente</a></p>
+      </div>
+    </section>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
